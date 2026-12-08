@@ -1,35 +1,64 @@
-// Gecko Cup — entrypoint (Node 22, standard library only).
-// Copies game/ and screenshots/ from beside this file to /output and writes
-// /output/dossier.json with the vendored make.fun library.
-// Outside the grader, MAKEFUN_OUTPUT_DIR stands in for /output:
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildDossier, DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
+import { buildDossier } from './vendor/makefun-game.ts';
+import type { DossierCaps } from './vendor/makefun-game.ts';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+// Default output directory expected by the make.fun runner when no override is set.
+const DEFAULT_EXPORT_DIR = '/output';
+const BUNDLE_FOLDERS = ['game', 'screenshots'] as const;
 
-mkdirSync(out, { recursive: true });
-cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
-mkdirSync(join(out, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) {
-  cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
-}
-
-const caps: DossierCaps = {
+// Limits matching the bounty gate configuration.
+const DOSSIER_LIMITS: DossierCaps = {
   text_max_bytes: 163840,
-  screenshots: { max: 4, max_bytes: 262144 },
+  screenshots: {
+    max: 4,
+    max_bytes: 262144,
+  },
   game_max_files: 993,
   game_max_bytes: 50331648,
   game_path_max_bytes: 1000,
 };
 
+function resolveExportDir(): string {
+  const configured = process.env.MAKEFUN_OUTPUT_DIR?.trim();
+  return resolve(configured && configured.length > 0 ? configured : DEFAULT_EXPORT_DIR);
+}
+
+function isHostMetadataFile(entryPath: string): boolean {
+  const name = basename(entryPath);
+  return name === '.DS_Store' || name.startsWith('._');
+}
+
+function stageFolder(repoDir: string, exportDir: string, folder: string): void {
+  const sourcePath = join(repoDir, folder);
+  const targetPath = join(exportDir, folder);
+
+  rmSync(targetPath, { recursive: true, force: true });
+  cpSync(sourcePath, targetPath, {
+    recursive: true,
+    filter: (candidate) => !isHostMetadataFile(candidate),
+  });
+}
+
+function main(): void {
+  const repoDir = dirname(fileURLToPath(import.meta.url));
+  const exportDir = resolveExportDir();
+
+  mkdirSync(exportDir, { recursive: true });
+
+  for (const folder of BUNDLE_FOLDERS) {
+    stageFolder(repoDir, exportDir, folder);
+  }
+
+  const dossierBytes = buildDossier(exportDir, DOSSIER_LIMITS);
+  writeFileSync(join(exportDir, 'dossier.json'), dossierBytes);
+}
+
 try {
-  writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
+  main();
 } catch (err) {
-  if (!(err instanceof DossierError)) throw err;
-  console.error(`dossier refused: ${err.message}`);
-  process.exitCode = 1;
+  const reason = err instanceof Error ? err.message : String(err);
+  console.error(`dossier refused: ${reason}`);
+  process.exit(1);
 }
