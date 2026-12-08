@@ -6,9 +6,15 @@
   <title>Gecko Cup — 5-a-side Soccer</title>
   <link rel="icon" href="data:," />
   <style>
-    html, body { margin: 0; padding: 0; background: #052e16; height: 100%; }
+    html, body { margin: 0; padding: 0; background: #041a0f; height: 100%; overflow: hidden; }
     body { display: flex; align-items: center; justify-content: center; }
-    canvas { width: min(100vw, 177.78vh); height: min(100vh, 56.25vw); display: block; }
+    canvas {
+      width: min(100vw, 177.78vh);
+      height: min(100vh, 56.25vw);
+      display: block;
+      cursor: crosshair;
+      box-shadow: 0 12px 48px rgba(0, 0, 0, 0.65);
+    }
   </style>
 </head>
 <body>

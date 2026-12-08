@@ -1,12 +1,22 @@
-// Keyboard + mouse input. Tracks held keys and one-shot actions
-// (shoot / pass are consumed once per press).
+// Keyboard + mouse input. Tracks held keys, cursor position in canvas
+// coordinates, and one-shot actions (shoot / pass consumed once per press).
 export class Controls {
   constructor(canvas, onClick) {
     this.keys = new Set();
     this.shootQueued = false;
     this.passQueued = false;
     this.clickPoint = null;
+    this.mouse = { x: canvas.width / 2, y: canvas.height / 2, inside: false };
     this.onClick = onClick;
+
+    const toCanvas = (e) => {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: ((e.clientX - rect.left) / rect.width) * canvas.width,
+        y: ((e.clientY - rect.top) / rect.height) * canvas.height,
+      };
+    };
+
     window.addEventListener('keydown', (e) => {
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
       if (e.repeat) return;
@@ -15,12 +25,23 @@ export class Controls {
       if (e.key.toLowerCase() === 'x') this.passQueued = true;
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
+
+    canvas.addEventListener('mousemove', (e) => {
+      const pt = toCanvas(e);
+      this.mouse.x = pt.x;
+      this.mouse.y = pt.y;
+      this.mouse.inside = true;
+    });
+    canvas.addEventListener('mouseleave', () => {
+      this.mouse.inside = false;
+    });
     canvas.addEventListener('mousedown', (e) => {
-      const rect = canvas.getBoundingClientRect();
-      const x = ((e.clientX - rect.left) / rect.width) * canvas.width;
-      const y = ((e.clientY - rect.top) / rect.height) * canvas.height;
-      this.clickPoint = { x, y };
-      if (this.onClick) this.onClick(x, y);
+      const pt = toCanvas(e);
+      this.mouse.x = pt.x;
+      this.mouse.y = pt.y;
+      this.mouse.inside = true;
+      this.clickPoint = pt;
+      if (this.onClick) this.onClick(pt.x, pt.y);
     });
     window.addEventListener('blur', () => this.keys.clear());
   }
