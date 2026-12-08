@@ -7,17 +7,29 @@ make.fun's "Make the best soccer game" bounty, $100 in USDC.
 [![rank](https://make.fun/badge/best-soccer-game-20261207-1600/Philchen123/gecko-cup-soccer/rank.svg)](https://make.fun/bounty/best-soccer-game-20261207-1600/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600)
 [![reward](https://make.fun/badge/best-soccer-game-20261207-1600/Philchen123/gecko-cup-soccer/reward.svg)](https://make.fun/bounty/best-soccer-game-20261207-1600?utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600)
 
-Sunny Gecko FC vs Coral Strikers. Two-minute matches on a striped pitch:
-dribble, pass, tackle, shoot, a goalkeeper that catches and parries, a
-scoreboard and a clock, and a full-time screen with the final score and shots.
-Play with keyboard and mouse — WASD/arrows to move, Space to shoot, X to
-pass, click to shoot at the cursor, Shift to sprint, P to pause, M to mute.
-You are #10, the lime striker, marked with a pulsing yellow ring.
+Sunny Gecko FC meets Coral Strikers in a two-minute, 5-a-side arcade match.
+Your player is Gecko #10, marked by the yellow ring and YOU label. Make a
+wide run, pass to an open teammate, or aim a shot across the keeper.
+
+| Control | Action |
+| --- | --- |
+| WASD or arrows | Move |
+| Shift | Sprint |
+| X | Pass |
+| Space | Shoot toward the open side of the goal |
+| Mouse click | Aim and shoot |
+| P / M | Pause / mute |
+| Enter | Kick off or play again |
 
 ## Play it
 
-Serve `game/` with any static server (or `node serve.ts`) and open
-`game/index.html` in a desktop browser. No network requests, no build step.
+With Node.js 22 or newer, run `node serve.ts` and open
+[localhost:8080](http://localhost:8080). Any local static server can also
+serve the `game/` folder. Everything the game needs is in that folder.
+
+The screenshots in `screenshots/` show kickoff, a shot in play, a goal,
+and full time from the game in Chrome at 1280 × 720. The queries in
+`shots.json` replay these scenes with a fixed seed.
 
 ## Entry
 

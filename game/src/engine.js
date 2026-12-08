@@ -17,30 +17,23 @@ export function formationSpot(teamIndex, slot) {
   };
 }
 
-function goalTarget(teamIndex, rng, spread) {
-  const team = TEAMS[teamIndex];
-  const gx = team.attacks === 1 ? PITCH.x1 + 30 : PITCH.x0 - 30;
-  const gy = CY + (rng() * 2 - 1) * spread;
-  return { x: gx, y: clamp(gy, CY - PITCH.goalHalf + 12, CY + PITCH.goalHalf - 12) };
-}
-
 export class Match {
   constructor(seed = 1) {
     this.rng = mulberry32(seed);
     this.seed = seed;
     this.state = 'title'; // title | play | goal | fulltime
     this.timeLeft = MATCH_SECONDS;
+    this._clock = 0;
     this.score = [0, 0];
     this.shots = [0, 0];
     this.celebrate = 0;
     this.lastScorer = -1;
     this.players = [];
-    this.ball = { x: CX, y: CY, vx: 0, vy: 0, owner: null };
+    this.ball = { x: CX, y: CY, vx: 0, vy: 0, owner: null, receiver: null, shot: false };
     this.possessionTime = 0;
     this.humanIndex = 4; // home #10, players[4]
-    this.events = [];
     this._buildSquads();
-    this.kickoff(1); // away concedes first, so home starts with the ball
+    this.kickoff(0);
   }
 
   _buildSquads() {
@@ -72,7 +65,7 @@ export class Match {
     return this.players[this.humanIndex];
   }
 
-  kickoff(concededTeam) {
+  kickoff(startingTeam) {
     // Reset everyone to formation; the team that conceded restarts.
     for (const p of this.players) {
       p.x = p.homeX;
@@ -80,13 +73,13 @@ export class Match {
       p.vx = 0;
       p.vy = 0;
       p.gkHold = 0;
+      p.face = TEAMS[p.team].attacks;
     }
-    this.ball.x = CX;
-    this.ball.y = CY;
-    this.ball.vx = 0;
-    this.ball.vy = 0;
-    const starter = this.players.find((p) => p.team === concededTeam && p.num === 10);
+    const starter = this.players.find((p) => p.team === startingTeam && p.num === 10);
+    starter.x = CX - starter.face * TUNE.dribbleAhead;
+    starter.y = CY;
     this.ball.owner = starter;
+    this._placeOwnedBall();
     this.possessionTime = 0;
   }
 
@@ -99,11 +92,12 @@ export class Match {
       p.vy = 0;
       return;
     }
-    p.vx = (dx / d) * speed;
-    p.vy = (dy / d) * speed;
+    const pace = Math.min(speed, d / dt);
+    p.vx = (dx / d) * pace;
+    p.vy = (dy / d) * pace;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
-    p.face = dx >= 0 ? 1 : -1;
+    if (Math.abs(dx) > 1) p.face = dx > 0 ? 1 : -1;
   }
 
   _clampPlayer(p) {
@@ -111,34 +105,63 @@ export class Match {
     p.y = clamp(p.y, PITCH.y0 + 8, PITCH.y1 - 8);
   }
 
+  _placeOwnedBall() {
+    const b = this.ball;
+    b.x = clamp(b.owner.x + b.owner.face * TUNE.dribbleAhead, PITCH.x0, PITCH.x1);
+    b.y = clamp(b.owner.y, PITCH.y0, PITCH.y1);
+    b.vx = 0;
+    b.vy = 0;
+    b.receiver = null;
+    b.shot = false;
+  }
+
+  _goalTarget(p, spread) {
+    const { attacks } = TEAMS[p.team];
+    const keeper = this.players.find((q) => q.team !== p.team && q.role === 'gk');
+    const farPost = keeper.y > CY ? -1 : 1;
+    const y = CY + farPost * (PITCH.goalHalf - 45) + (this.rng() * 2 - 1) * spread;
+    return {
+      x: attacks === 1 ? PITCH.x1 + 30 : PITCH.x0 - 30,
+      y: clamp(y, CY - PITCH.goalHalf + 10, CY + PITCH.goalHalf - 10),
+    };
+  }
+
   shoot(p, target) {
     const now = this._clock;
-    if (now - p.lastShot < TUNE.shootCooldown) return false;
+    if (this.ball.owner !== p || now - p.lastShot < TUNE.shootCooldown) return false;
     p.lastShot = now;
     this.shots[p.team]++;
+    this._placeOwnedBall();
     const dx = target.x - this.ball.x;
     const dy = target.y - this.ball.y;
     const d = Math.hypot(dx, dy) || 1;
     this.ball.vx = (dx / d) * TUNE.shootSpeed;
     this.ball.vy = (dy / d) * TUNE.shootSpeed;
     this.ball.owner = null;
+    this.ball.shot = true;
     this.possessionTime = 0;
     return true;
   }
 
   pass(p) {
-    // Pass to the furthest-upfield teammate.
-    const mates = this.players.filter((q) => q.team === p.team && q !== p);
+    if (this.ball.owner !== p) return false;
+    const mates = this.players.filter((q) => q.team === p.team && q.role !== 'gk' && q !== p);
+    const rivals = this.players.filter((q) => q.team !== p.team);
     const dir = TEAMS[p.team].attacks;
-    mates.sort((a, b) => (b.x - a.x) * dir);
-    const mate = mates[0];
-    if (!mate) return false;
+    const passValue = (mate) => {
+      const range = dist(p.x, p.y, mate.x, mate.y);
+      const space = Math.min(110, ...rivals.map((q) => dist(q.x, q.y, mate.x, mate.y)));
+      return clamp((mate.x - p.x) * dir, -180, 180) + space - range * 0.7;
+    };
+    const mate = mates.reduce((best, q) => (passValue(q) > passValue(best) ? q : best));
+    this._placeOwnedBall();
     const dx = mate.x - this.ball.x;
     const dy = mate.y - this.ball.y;
     const d = Math.hypot(dx, dy) || 1;
     this.ball.vx = (dx / d) * TUNE.passSpeed;
     this.ball.vy = (dy / d) * TUNE.passSpeed;
     this.ball.owner = null;
+    this.ball.receiver = mate;
     this.possessionTime = 0;
     return true;
   }
@@ -148,11 +171,10 @@ export class Match {
     this.lastScorer = team;
     this.state = 'goal';
     this.celebrate = CELEBRATION_SECONDS;
-    this.events.push({ type: 'goal', team, score: [...this.score] });
   }
 
   step(dt, humanInput) {
-    this._clock = (this._clock || 0) + dt;
+    this._clock += dt;
     if (this.state === 'goal') {
       this.celebrate -= dt;
       this._driftBall(dt);
@@ -183,11 +205,7 @@ export class Match {
       this._movePlayer(me, me.x + humanInput.mx * 100, me.y + humanInput.my * 100, speed, dt);
       if (sprint) me.stamina = Math.max(0, me.stamina - dt * 0.45);
       if (humanInput.shoot) {
-        const spread = (this.rng() * 2 - 1) * TUNE.humanShootSpread;
-        const target = { x: PITCH.x1 + 30, y: CY + spread };
-        if (this.shoot(me, target)) {
-          this.events.push({ type: 'shot', team: 0 });
-        }
+        this.shoot(me, this._goalTarget(me, TUNE.humanShootSpread));
       } else if (humanInput.pass) {
         this.pass(me);
       }
@@ -202,20 +220,19 @@ export class Match {
     // --- AI players ---
     for (const p of this.players) {
       if (p === me) continue;
-      this._aiMove(p, carrier, dt);
+      this._aiMove(p, this.ball.owner, dt);
     }
 
     // --- ball ---
+    for (const p of this.players) this._clampPlayer(p);
     if (this.ball.owner) {
       const o = this.ball.owner;
-      this.ball.x = o.x + o.face * TUNE.dribbleAhead;
-      this.ball.y = o.y;
-      this.ball.vx = 0;
-      this.ball.vy = 0;
       // a carrier who holds it too long is forced to pass
       if (o.role !== 'gk' && this.possessionTime > TUNE.carrierStallPass) this.pass(o);
     } else {
       this._driftBall(dt);
+      this._checkGoal();
+      if (this.state === 'goal') return;
       this._checkTrap();
     }
 
@@ -234,8 +251,7 @@ export class Match {
       }
     }
 
-    for (const p of this.players) this._clampPlayer(p);
-    this._checkGoal();
+    if (this.ball.owner) this._placeOwnedBall();
   }
 
   _driftBall(dt) {
@@ -245,15 +261,20 @@ export class Match {
     const drag = Math.exp(-1.1 * dt);
     b.vx *= drag;
     b.vy *= drag;
-    const inMouth = Math.abs(b.y - CY) < PITCH.goalHalf;
+    const mouth = PITCH.goalHalf - TUNE.ballRadius;
+    if (this.state === 'goal') b.y = clamp(b.y, CY - mouth, CY + mouth);
+    const inMouth = Math.abs(b.y - CY) <= mouth;
     // never let the ball drift out the back of the net
-    if (b.x < PITCH.x0 - PITCH.goalDepth - 6) {
-      b.x = PITCH.x0 - PITCH.goalDepth - 6;
+    const netDepth = PITCH.goalDepth - TUNE.ballRadius;
+    if (b.x < PITCH.x0 - netDepth) {
+      b.x = PITCH.x0 - netDepth;
       b.vx = 0;
+      b.vy *= 0.4;
     }
-    if (b.x > PITCH.x1 + PITCH.goalDepth + 6) {
-      b.x = PITCH.x1 + PITCH.goalDepth + 6;
+    if (b.x > PITCH.x1 + netDepth) {
+      b.x = PITCH.x1 + netDepth;
       b.vx = 0;
+      b.vy *= 0.4;
     }
     if (!inMouth) {
       if (b.x < PITCH.x0 + TUNE.ballRadius) {
@@ -301,13 +322,15 @@ export class Match {
         }
         b.vx = -b.vx * 0.45;
         b.vy = (this.rng() * 2 - 1) * 220;
+        b.shot = false;
+        b.receiver = null;
         return;
       }
     }
-    if (speed > TUNE.trapMaxSpeed) return;
     let best = null;
     let bestD = TUNE.trapDistance;
     for (const p of this.players) {
+      if (p !== b.receiver && speed > TUNE.trapMaxSpeed) continue;
       const d = dist(p.x, p.y, b.x, b.y);
       if (d < bestD) {
         bestD = d;
@@ -316,6 +339,7 @@ export class Match {
     }
     if (best) {
       b.owner = best;
+      if (best.role === 'gk') best.gkHold = TUNE.gkHoldSeconds;
       this.possessionTime = 0;
       b.vx = 0;
       b.vy = 0;
@@ -325,9 +349,9 @@ export class Match {
   _checkGoal() {
     const b = this.ball;
     if (b.owner) return;
-    if (Math.abs(b.y - CY) > PITCH.goalHalf) return;
-    if (b.x < PITCH.x0 - PITCH.goalDepth) this._goalScored(1); // into the left goal: coral's attack is left, so home concedes... see below
-    else if (b.x > PITCH.x1 + PITCH.goalDepth) this._goalScored(0);
+    if (Math.abs(b.y - CY) > PITCH.goalHalf - TUNE.ballRadius) return;
+    if (b.x <= PITCH.x0 - TUNE.ballRadius) this._goalScored(1);
+    else if (b.x >= PITCH.x1 + TUNE.ballRadius) this._goalScored(0);
   }
 
   _aiMove(p, carrier, dt) {
@@ -347,19 +371,16 @@ export class Match {
       }
       const tx = myGoalX + (team.attacks === 1 ? 16 : -16);
       const ty = clamp(b.y, CY - PITCH.goalHalf, CY + PITCH.goalHalf);
-      this._movePlayer(p, tx, ty, 150, dt);
+      this._movePlayer(p, tx, ty, 175, dt);
       return;
     }
 
     if (carrier === p) {
       // dribble at goal, shoot in range
       const dGoal = dist(p.x, p.y, oppGoalX, CY);
-      if (dGoal < TUNE.aiShootRange) {
-        const t = goalTarget(p.team, this.rng, TUNE.aiShootSpread);
-        if (this.shoot(p, t)) this.events.push({ type: 'shot', team: p.team });
-        return;
-      }
-      this._movePlayer(p, oppGoalX, CY + (this.rng() - 0.5) * 60, TUNE.dribbleSpeed, dt);
+      if (dGoal < TUNE.aiShootRange && this.shoot(p, this._goalTarget(p, TUNE.aiShootSpread))) return;
+      const lane = p.homeY < CY ? -1 : 1;
+      this._movePlayer(p, oppGoalX, CY + lane * 100, TUNE.dribbleSpeed, dt);
       return;
     }
 
@@ -367,7 +388,7 @@ export class Match {
       // loose ball: nearest outfielder goes for it
       const mates = this.players.filter((q) => q.team === p.team && q.role !== 'gk');
       const nearest = mates.reduce((a, q) => (dist(q.x, q.y, b.x, b.y) < dist(a.x, a.y, b.x, b.y) ? q : a), mates[0]);
-      if (nearest === p) {
+      if (b.receiver === p || nearest === p) {
         this._movePlayer(p, b.x, b.y, TUNE.baseSpeed * 1.05, dt);
         return;
       }
@@ -383,11 +404,9 @@ export class Match {
       }
     }
 
-    // otherwise: hold shape, blended toward the ball
-    const anchorX = p.homeX + (b.x - CX) * 0.3;
-    const anchorY = p.homeY + (b.y - CY) * 0.35;
-    // attackers push upfield when their team has it
-    const push = carrier && carrier.team === p.team && p.role === 'fw' ? 60 * team.attacks : 0;
-    this._movePlayer(p, anchorX + push, anchorY, TUNE.baseSpeed * 0.85, dt);
+    const attacking = carrier && carrier.team === p.team && p.role === 'fw';
+    const tx = attacking ? carrier.x + team.attacks * 145 : p.homeX + (b.x - CX) * 0.3;
+    const ty = p.homeY + (b.y - CY) * (attacking ? 0.15 : 0.35);
+    this._movePlayer(p, tx, ty, TUNE.baseSpeed * 0.85, dt);
   }
 }

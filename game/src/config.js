@@ -1,6 +1,6 @@
 // Gecko Cup — pitch, teams and tuning constants.
 // Canvas is a fixed 1280x720 stage; the HUD bar sits on top of the pitch.
-export const VIEW = { w: 1280, h: 720, hud: 64 };
+export const VIEW = { w: 1280, h: 720, hud: 78 };
 
 export const PITCH = {
   x0: 90,
@@ -12,7 +12,8 @@ export const PITCH = {
 };
 
 export const MATCH_SECONDS = 120;
-export const CELEBRATION_SECONDS = 2.2;
+export const SIM_STEP = 1 / 60;
+export const CELEBRATION_SECONDS = 1.85;
 
 export const TEAMS = [
   {
@@ -55,15 +56,15 @@ export const TUNE = {
   tackleDistance: 18,
   tackleGrace: 1.0,
   tackleRate: 1.5, // steals per second of sustained contact
-  shootSpeed: 520,
-  shootCooldown: 0.9,
-  passSpeed: 430,
-  aiShootRange: 250,
-  aiShootSpread: 165,
-  humanShootSpread: 110,
-  gkCatchRadius: 30,
+  shootSpeed: 690,
+  shootCooldown: 0.65,
+  passSpeed: 570,
+  aiShootRange: 295,
+  aiShootSpread: 29,
+  humanShootSpread: 16,
+  gkCatchRadius: 26,
   gkCatchChance: 0.55,
-  gkHoldSeconds: 0.8,
+  gkHoldSeconds: 0.55,
   carrierStallPass: 3.0,
   pressSprintRange: 170,
 };
